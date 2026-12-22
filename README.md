@@ -21,7 +21,7 @@ without trusting the agent's own logs.
 ```bash
 pip install stellar-sdk pytest
 python3 orbitguard.py        # demo: 5 proposals, mixed decisions, chain check
-python3 -m pytest -q         # 5 tests
+python3 -m pytest -q         # 6 tests
 ```
 
 ## Anchor a decision on Stellar testnet
@@ -87,6 +87,26 @@ the Soroban policy contract roadmap item lands.
 
 `python3 orbitguard.py` evaluates 5 proposals and prints mixed
 APPROVE / REVIEW / DENY decisions with reasons, then verifies the
-hash chain. Tests: 5/5 pass (approve, deny by cap, review by memo,
-allowlist/velocity, tampered chain detected) — run with pytest
+hash chain:
+
+```
+APPROVE      5 XLM  within_policy
+REVIEW      35 XLM  above_review_threshold
+DENY       500 XLM  over_per_tx_cap,over_daily_cap
+DENY         1 XLM  destination_not_allowlisted
+REVIEW       2 XLM  missing_memo
+chain valid: True
+```
+
+## Testnet proofs (verify them yourself)
+
+| Claim | Proof |
+|---|---|
+| Decision hash anchored via ManageData | [tx 1f3bc25c…](https://stellar.expert/explorer/testnet/tx/1f3bc25c9de6cb4d995ea39677deef18715416a6def5b9455b97246abf8ce2ef) (`TESTNET_PROOF.md`) |
+| Agent alone cannot pay; agent+human can | [co-signed payment tx 301c3223…](https://stellar.expert/explorer/testnet/tx/301c3223caff3cf06ad9d863fa97faea566cea7cf7eba0ac2bbd1b8ea780cd62) (`ONCHAIN_GUARD_PROOF.json`) |
+| Agent alone cannot lower thresholds or add a signer | [co-signed SetOptions tx 9d3a307f…](https://stellar.expert/explorer/testnet/tx/9d3a307f099f5d9d54bc8e60af31f0f2d835a1013cdcfbbdc081782c41f5ef88) (`SIGNER_GUARD_PROOF.json`) |
+
+Rejected agent-only attempts return `op_bad_auth` and leave account
+state unchanged; the JSON proof files record the before/after state. Tests: 6/6 pass (approve, deny by cap, review by memo,
+allowlist/velocity, tampered chain detected, daily cap resets at UTC midnight) — run with pytest
 installed, as in "Run it" above.

@@ -34,10 +34,15 @@ class OrbitGuard:
         self.policy = policy
         self.chain: list[dict] = []
         self._spent_today = 0.0
+        self._spent_day: int | None = None  # UTC day index of _spent_today
         self._tx_times: list[float] = []
 
     def evaluate(self, p: Proposal, now: float | None = None) -> dict:
         now = time.time() if now is None else now
+        day = int(now // 86400)
+        if self._spent_day != day:  # daily cap resets at UTC midnight
+            self._spent_day = day
+            self._spent_today = 0.0
         reasons, decision = [], "APPROVE"
         if p.amount_xlm <= 0:
             decision = "DENY"; reasons.append("non_positive_amount")

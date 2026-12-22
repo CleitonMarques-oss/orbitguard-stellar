@@ -28,3 +28,11 @@ def test_chain_tamper_evident():
     assert g.verify_chain()
     g.chain[0]["amount_xlm"] = 999
     assert not g.verify_chain()
+
+def test_daily_cap_resets_next_utc_day():
+    g = OrbitGuard(Policy(per_tx_cap_xlm=500, daily_cap_xlm=100,
+                           review_above_xlm=1000))
+    day1 = 86400 * 20000 + 3600
+    assert g.evaluate(Proposal("GDEST", 90, "m"), now=day1)["decision"] == "APPROVE"
+    assert g.evaluate(Proposal("GDEST", 20, "m"), now=day1 + 60)["decision"] == "DENY"
+    assert g.evaluate(Proposal("GDEST", 20, "m"), now=day1 + 86400)["decision"] == "APPROVE"
