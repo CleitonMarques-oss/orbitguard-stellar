@@ -1,0 +1,2 @@
+stellar-sdk>=11
+pytest

@@ -1,0 +1,19 @@
+{
+  "network": "stellar-testnet",
+  "rule": "native multisig: agent weight 1, human weight 2, medium threshold 3; payment requires human co-signature, enforced by the network",
+  "agent_account": "GAJ4NHHA6UDMHRA3XEX3DM5BYCFJ3DOAI32PP3RSP3OCPU4RM33Z6NRF",
+  "human_cosigner": "GC6YALDDA5RUC65QNLUDAKROVOHLFAFEDAQI74SAJPHW5ON3Q5VIQKEB",
+  "destination": "GBPPQYPB3JUTMB7YRB7D3H4II56FKH2W4VTWFAGJ5I3FDAS72AZ4POSI",
+  "setup_tx": "bf6cb4a8e935fe7ec801a479c87facd55483b695cda6ceedbb93f4ef129629c7",
+  "agent_only_payment": {
+    "amount_xlm": "5",
+    "result": {
+      "transaction": "tx_failed",
+      "operations": [
+        "op_bad_auth"
+      ]
+    }
+  },
+  "cosigned_payment_tx": "301c3223caff3cf06ad9d863fa97faea566cea7cf7eba0ac2bbd1b8ea780cd62",
+  "explorer": "https://stellar.expert/explorer/testnet/tx/301c3223caff3cf06ad9d863fa97faea566cea7cf7eba0ac2bbd1b8ea780cd62"
+}

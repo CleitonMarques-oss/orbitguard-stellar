@@ -1,0 +1,46 @@
+{
+  "network": "stellar-testnet",
+  "rule": "SetOptions is high-threshold; agent weight 1, human weight 2, low=1, medium=3, high=3 \u2014 the agent alone cannot change signers or thresholds; the network rejects it",
+  "agent_account": "GALH55KQH5EOZIRJNDWDTFIHE54ZJBYTV6RVCIY4RIOZXTB5P654HM22",
+  "human_cosigner": "GAUZVREI7QK475XUSFFEM7DM3HCHRE2NZSKA3SYWIQTIYQ42VKGAP5MR",
+  "attacker_signer_attempted": "GAUB66DI2HEBCGCO776I4VK7ASTFS7PL5DQIC2AHLDLNTBDISQKUQJXT",
+  "setup_tx": "5334a46a5a4ab86f4e0013bb44ad3d176596d8b164e674663b59430866acc754",
+  "state_after_setup": {
+    "thresholds": {
+      "low_threshold": 1,
+      "med_threshold": 3,
+      "high_threshold": 3
+    },
+    "signers": [
+      {
+        "key": "GALH55KQH5EOZIRJNDWDTFIHE54ZJBYTV6RVCIY4RIOZXTB5P654HM22",
+        "weight": 1
+      },
+      {
+        "key": "GAUZVREI7QK475XUSFFEM7DM3HCHRE2NZSKA3SYWIQTIYQ42VKGAP5MR",
+        "weight": 2
+      }
+    ]
+  },
+  "agent_only_lower_thresholds": {
+    "result": "rejected",
+    "codes": {
+      "transaction": "tx_failed",
+      "operations": [
+        "op_bad_auth"
+      ]
+    }
+  },
+  "agent_only_add_attacker_signer": {
+    "result": "rejected",
+    "codes": {
+      "transaction": "tx_failed",
+      "operations": [
+        "op_bad_auth"
+      ]
+    }
+  },
+  "state_after_attacks_unchanged": true,
+  "cosigned_set_options_tx": "9d3a307f099f5d9d54bc8e60af31f0f2d835a1013cdcfbbdc081782c41f5ef88",
+  "explorer_setup": "https://stellar.expert/explorer/testnet/tx/5334a46a5a4ab86f4e0013bb44ad3d176596d8b164e674663b59430866acc754"
+}

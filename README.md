@@ -1,0 +1,92 @@
+# OrbitGuard — a policy firewall for AI-agent payments on Stellar
+
+AI agents are starting to pay for APIs, data and compute on their own
+(x402-style agent payments). Nobody sane hands an agent an unbounded wallet.
+OrbitGuard sits between the agent and its Stellar account: the agent
+*proposes* a payment, OrbitGuard evaluates it against a human-set policy and
+returns **APPROVE / REVIEW / DENY** with machine-readable reasons. Every
+decision is appended to a SHA-256 hash chain, and the decision hash can be
+anchored on Stellar (testnet or mainnet) with a `ManageData` entry — so an
+auditor can later prove exactly what the agent was allowed to do, and when,
+without trusting the agent's own logs.
+
+## Policy checks
+- Per-transaction cap and daily cap (XLM)
+- Human-review threshold (large payments pause for a person)
+- Counterparty allowlist
+- Velocity limit (max transactions per hour)
+- Memo requirement (every payment must say why)
+
+## Run it
+```bash
+pip install stellar-sdk pytest
+python3 orbitguard.py        # demo: 5 proposals, mixed decisions, chain check
+python3 -m pytest -q         # 5 tests
+```
+
+## Anchor a decision on Stellar testnet
+```python
+from orbitguard import OrbitGuard, Policy, Proposal, anchor_on_testnet
+g = OrbitGuard(Policy())
+r = g.evaluate(Proposal("G...", 5, "api-credits", purpose="buy inference credits"))
+tx_hash = anchor_on_testnet(r["hash"], secret="S...")  # testnet account secret
+print(tx_hash)  # verify on https://stellar.expert/explorer/testnet
+```
+Testnet proof-of-life from the hackathon build is recorded in `TESTNET_PROOF.md`
+(public account + transaction hash; the secret is never committed).
+
+## Who it's for
+Teams letting agents spend stablecoins/XLM on Stellar — API marketplaces,
+data buyers, autonomous storefronts — who need budget guardrails and an
+auditable trail before finance signs off.
+
+## On-chain enforcement (beyond anchoring)
+`onchain_guard.py` applies a guard rule enforced by the Stellar network
+itself, using native multisig thresholds: agent key weight 1, human
+co-signer weight 2, medium/high threshold 3. A payment signed by the agent
+alone is rejected by the network (`op_bad_auth`); agent + human together
+can pay — the human-approval rule is non-bypassable even if the agent
+skips OrbitGuard. Proven on testnet with fresh Friendbot accounts;
+public keys and transaction hashes are in `ONCHAIN_GUARD_PROOF.json`
+(secrets are generated per run and never written to disk).
+The agent also cannot rewrite the guard itself: `SetOptions` is a
+high-threshold operation and the high threshold is 3, so agent-only
+attempts to lower thresholds or add an attacker signer are rejected by
+the network (`op_bad_auth`) with the account state unchanged, while a
+co-signed `SetOptions` succeeds — proven on testnet by
+`signer_guard.py`, proof in `SIGNER_GUARD_PROOF.json`. This covers
+signer/threshold governance on the guarded account; it does not stop a
+human co-signer from approving a bad change.
+Per-transaction/daily caps and allowlists remain policy-engine checks
+anchored via ManageData; encoding those in a Soroban policy contract is
+future work, not claimed here.
+
+## Honest status
+Working policy engine + hash-chained audit log + testnet anchoring +
+native-multisig on-chain co-approval, built during the hackathon.
+Mocked/not yet: mainnet deployment, Soroban policy contract for caps,
+dashboard UI, multi-asset (USDC) caps. MIT licence.
+
+## Threat model (what this does and does not stop)
+
+Stops: an agent overspending per transaction or per day, paying a
+counterparty a human never approved, bursting transactions, paying
+without a stated purpose, and quietly rewriting its own decision log
+(the SHA-256 chain breaks and `verify_chain()` fails; the anchored
+ManageData hash lets an auditor compare against Stellar, not the agent).
+Does not stop: a compromised policy file or a human approving a bad
+REVIEW. An agent that never calls OrbitGuard still cannot pay alone when
+the native-multisig guard is applied (see above) — co-approval is
+enforced on-chain today, and neither can the agent alone change the
+account's signers or thresholds to remove that guard (high threshold 3,
+network-rejected, proven in `SIGNER_GUARD_PROOF.json`);
+caps/allowlist enforcement is cooperative until
+the Soroban policy contract roadmap item lands.
+
+## Expected demo output
+
+`python3 orbitguard.py` evaluates 5 proposals and prints mixed
+APPROVE / REVIEW / DENY decisions with reasons, then verifies the
+hash chain. Tests: 5/5 pass (approve, deny by cap, review by memo,
+allowlist/velocity, tampered chain detected) — run with pytest
+installed, as in "Run it" above.
