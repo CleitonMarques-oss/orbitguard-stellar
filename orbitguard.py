@@ -9,7 +9,7 @@ and can be anchored on Stellar testnet via a ManageData entry, so a human
 auditor can later prove what the agent was allowed to do, and when.
 """
 from __future__ import annotations
-import hashlib, json, time
+import hashlib, json, math, time
 from dataclasses import dataclass, field, asdict
 
 @dataclass
@@ -44,13 +44,18 @@ class OrbitGuard:
             self._spent_day = day
             self._spent_today = 0.0
         reasons, decision = [], "APPROVE"
+        if not math.isfinite(p.amount_xlm):
+            reasons.append("non_finite_amount"); decision = "DENY"
+        if not p.destination or not p.destination.strip():
+            reasons.append("missing_destination"); decision = "DENY"
         if p.amount_xlm <= 0:
             decision = "DENY"; reasons.append("non_positive_amount")
         if p.amount_xlm > self.policy.per_tx_cap_xlm:
             decision = "DENY"; reasons.append("over_per_tx_cap")
         if self._spent_today + p.amount_xlm > self.policy.daily_cap_xlm:
             decision = "DENY"; reasons.append("over_daily_cap")
-        recent = [t for t in self._tx_times if now - t < 3600]
+        self._tx_times = [t for t in self._tx_times if now - t < 3600]
+        recent = self._tx_times
         if len(recent) >= self.policy.max_tx_per_hour:
             decision = "DENY"; reasons.append("velocity_limit")
         if self.policy.allowlist and p.destination not in self.policy.allowlist:
