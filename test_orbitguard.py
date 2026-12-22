@@ -21,6 +21,16 @@ def test_allowlist_and_velocity():
     g.evaluate(Proposal("GOK", 1, "m"), now=1001)
     assert g.evaluate(Proposal("GOK", 1, "m"), now=1002)["decision"] == "DENY"
 
+def test_non_finite_amount_and_missing_destination_denied():
+    g = OrbitGuard(Policy())
+    for amount in (float("nan"), float("inf"), float("-inf")):
+        r = g.evaluate(Proposal("GDEST", amount, "memo"))
+        assert r["decision"] == "DENY" and "non_finite_amount" in r["reasons"]
+    assert g.evaluate(Proposal("GDEST", 5, "memo"))["decision"] == "APPROVE"
+    r = g.evaluate(Proposal("   ", 5, "memo"))
+    assert r["decision"] == "DENY" and "missing_destination" in r["reasons"]
+
+
 def test_chain_tamper_evident():
     g = OrbitGuard(Policy())
     g.evaluate(Proposal("GDEST", 5, "memo"))
