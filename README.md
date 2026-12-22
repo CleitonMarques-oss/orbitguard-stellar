@@ -10,7 +10,10 @@ anchored on Stellar (testnet or mainnet) with a `ManageData` entry — so an
 auditor can later prove exactly what the agent was allowed to do, and when,
 without trusting the agent's own logs.
 
-## Policy checks
+## Policy checks (policy-engine, cooperative)
+These are evaluated by OrbitGuard when the agent routes a proposal through
+it. They are not checked by the Stellar network: a payment that never goes
+through OrbitGuard is not measured against them (see "Threat model").
 - Per-transaction cap and daily cap (XLM)
 - Human-review threshold (large payments pause for a person)
 - Counterparty allowlist
@@ -57,9 +60,12 @@ co-signed `SetOptions` succeeds — proven on testnet by
 `signer_guard.py`, proof in `SIGNER_GUARD_PROOF.json`. This covers
 signer/threshold governance on the guarded account; it does not stop a
 human co-signer from approving a bad change.
-Per-transaction/daily caps and allowlists remain policy-engine checks
-anchored via ManageData; encoding those in a Soroban policy contract is
-future work, not claimed here.
+Per-transaction/daily caps, allowlists, velocity and memo rules remain
+policy-engine checks anchored via ManageData. The network enforces only
+that a payment (and signer/threshold changes) carry enough signature
+weight; it does not check the amount against any cap, so a co-signed
+payment above the cap would still settle. Encoding caps in a Soroban
+policy contract is future work, not claimed here.
 
 ## Honest status
 Working policy engine + hash-chained audit log + testnet anchoring +
@@ -69,25 +75,40 @@ dashboard UI, multi-asset (USDC) caps. MIT licence.
 
 ## Threat model (what this does and does not stop)
 
-Stops: an agent overspending per transaction or per day, paying a
-counterparty a human never approved, bursting transactions, paying
-without a stated purpose, and quietly rewriting its own decision log
-(the SHA-256 chain breaks and `verify_chain()` fails; the anchored
-ManageData hash lets an auditor compare against Stellar, not the agent).
-Does not stop: a compromised policy file or a human approving a bad
-REVIEW. An agent that never calls OrbitGuard still cannot pay alone when
-the native-multisig guard is applied (see above) — co-approval is
-enforced on-chain today, and neither can the agent alone change the
-account's signers or thresholds to remove that guard (high threshold 3,
-network-rejected, proven in `SIGNER_GUARD_PROOF.json`);
-caps/allowlist enforcement is cooperative until
-the Soroban policy contract roadmap item lands.
+Two different layers, do not conflate them:
+
+1. **Policy-engine checks (cooperative).** When the agent routes a
+proposal through OrbitGuard, it stops the agent overspending per
+transaction or per day, paying a counterparty a human never approved,
+bursting transactions, and paying without a stated purpose — by
+returning DENY/REVIEW before anything is signed. It also makes quietly
+rewriting the decision log detectable (the SHA-256 chain breaks and
+`verify_chain()` fails; the anchored ManageData hash lets an auditor
+compare against Stellar, not the agent). These value limits are only
+as strong as the routing: OrbitGuard cannot measure a payment it never
+sees, and the Stellar network does not enforce the caps.
+
+2. **Network-enforced multisig (non-bypassable).** With the
+native-multisig guard applied, an agent that never calls OrbitGuard
+still cannot pay alone — co-approval is enforced on-chain today
+(agent weight 1, human weight 2, threshold 3; agent-only payment
+rejected with `op_bad_auth`, proven in `ONCHAIN_GUARD_PROOF.json`) —
+and neither can the agent alone change the account's signers or
+thresholds to remove that guard (high threshold 3, network-rejected,
+proven in `SIGNER_GUARD_PROOF.json`). What the network enforces is
+signature weight, not amount: it does not stop a co-signed payment
+that exceeds the caps.
+
+Does not stop: a compromised policy file, a human approving a bad
+REVIEW, or a human co-signing an over-cap payment. Caps/allowlist
+enforcement stays cooperative until the Soroban policy contract
+roadmap item lands.
 
 ## Expected demo output
 
 `python3 orbitguard.py` evaluates 5 proposals and prints mixed
-APPROVE / REVIEW / DENY decisions with reasons, then verifies the
-hash chain:
+APPROVE / REVIEW / DENY decisions with reasons (each line also ends
+with the decision hash, omitted here), then verifies the hash chain:
 
 ```
 APPROVE      5 XLM  within_policy
