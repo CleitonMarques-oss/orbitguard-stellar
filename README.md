@@ -24,7 +24,7 @@ through OrbitGuard is not measured against them (see "Threat model").
 ```bash
 pip install stellar-sdk pytest
 python3 orbitguard.py        # demo: 5 proposals, mixed decisions, chain check
-python3 -m pytest -q         # 6 tests
+python3 -m pytest -q         # 7 tests
 ```
 
 ## Anchor a decision on Stellar testnet
@@ -128,6 +128,6 @@ chain valid: True
 | Agent alone cannot lower thresholds or add a signer | [co-signed SetOptions tx 9d3a307f…](https://stellar.expert/explorer/testnet/tx/9d3a307f099f5d9d54bc8e60af31f0f2d835a1013cdcfbbdc081782c41f5ef88) (`SIGNER_GUARD_PROOF.json`) |
 
 Rejected agent-only attempts return `op_bad_auth` and leave account
-state unchanged; the JSON proof files record the before/after state. Tests: 6/6 pass (approve, deny by cap, review by memo,
+state unchanged; the JSON proof files record the before/after state. Tests: 7/7 pass (approve, deny by cap, non-finite amount / missing destination denied, review by memo,
 allowlist/velocity, tampered chain detected, daily cap resets at UTC midnight) — run with pytest
 installed, as in "Run it" above.
