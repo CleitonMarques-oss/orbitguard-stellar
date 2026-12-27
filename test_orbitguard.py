@@ -221,3 +221,38 @@ def test_concurrent_agents_cannot_race_daily_cap():
     assert decisions.count("APPROVE") == 10
     assert g.spent_today_xlm == 100
     assert g.verify_chain()
+
+
+def test_extreme_inputs_deny_never_crash():
+    from decimal import Decimal
+    g = OrbitGuard(Policy())
+    for p in (Proposal(DEST, 1, "\ud800"), Proposal(DEST, Decimal("1e5000"), "m"),
+              Proposal(DEST, 10**5000, "m")):
+        assert g.evaluate(p, now=DAY)["decision"] == "DENY"
+    assert g.verify_chain()
+
+
+def test_confirm_review_requires_token_when_configured():
+    g = OrbitGuard(Policy(), review_token="human-secret-token-123")
+    r = g.evaluate(Proposal(DEST, 35, "m"), now=DAY)
+    assert r["decision"] == "REVIEW"
+    assert g.confirm_review(r["hash"], now=DAY + 1)["reasons"] == ["review_not_authorized"]
+    assert g.confirm_review(r["hash"], now=DAY + 2, token="wrong-token-wrong")["decision"] == "DENY"
+    assert g.confirm_review(r["hash"], now=DAY + 3, token="human-secret-token-123")["decision"] == "APPROVE"
+
+
+def test_returned_record_mutation_cannot_rewrite_pending_review():
+    g = OrbitGuard(Policy(allowlist=[DEST]))
+    r = g.evaluate(Proposal(DEST, 35, "m"), now=DAY)
+    r["destination"] = OTHER
+    r["amount_stroops"] = 1
+    c = g.confirm_review(r["hash"], now=DAY + 1)
+    assert c["decision"] == "APPROVE" and c["destination"] == DEST
+    assert g.verify_chain()
+
+
+def test_review_token_never_enters_chain():
+    g = OrbitGuard(Policy(), review_token="human-secret-token-123")
+    r = g.evaluate(Proposal(DEST, 35, "m"), now=DAY)
+    g.confirm_review(r["hash"], now=DAY + 1, token="human-secret-token-123")
+    assert "human-secret-token-123" not in str(g.chain)

@@ -7,7 +7,7 @@ OrbitGuard sits between the agent and its Stellar account: the agent
 *proposes* a payment, OrbitGuard evaluates it against a human-set policy and
 returns **APPROVE / REVIEW / DENY** with machine-readable reasons. Every
 decision is appended to a SHA-256 hash chain, and the decision hash can be
-anchored on Stellar (testnet or mainnet) with a `ManageData` entry — so an
+anchored on Stellar testnet (proof below; mainnet not deployed) with a `ManageData` entry — so an
 auditor can later prove exactly what the agent was allowed to do, and when,
 without trusting the agent's own logs.
 
@@ -25,7 +25,7 @@ Two enforcement layers, deliberately not conflated:
 
 ```bash
 python3 orbitguard.py              # demo: 7 proposals, mixed decisions, chain check
-python3 -m pytest -q               # 21 tests (pip install pytest)
+python3 -m pytest -q               # 25 tests (pip install pytest)
 python3 fuzz_orbitguard.py         # 20,000 seeded adversarial inputs, invariant check
 ```
 
@@ -73,6 +73,10 @@ reason, never an exception and never an approval):
 - Human-review threshold; `confirm_review()` **re-checks daily cap and
   velocity at confirmation time**, so a queue of REVIEWs cannot collectively
   exceed the cap. Reviews expire after 24h; double-confirm is denied.
+  Production deployments must construct `OrbitGuard(policy, review_token=...)`
+  and keep that token out of the agent process — without it, review
+  confirmation is unauthenticated demo mode. Likewise `evaluate(now=...)`
+  is a trusted-host clock injection for tests/replay, never agent input.
 - Counterparty allowlist; destinations must be **checksummed Stellar
   addresses** (StrKey version byte + CRC16), not just strings starting "G".
 - Velocity limit (approved payments per rolling hour).
@@ -93,7 +97,7 @@ reason, never an exception and never an approval):
 Adversarial evidence, reproducible with the command above: the seeded fuzz
 harness throws 20,000 type-confused / non-finite / corrupted-address /
 oversized-memo / clock-rollback inputs at the engine and asserts no crashes
-and no unsafe approvals. Current result: **0 crashes, 0 unsafe approvals**
+and no unsafe approvals. Current result: **0 crashes, 0 unsafe approvals under the harness invariants (a tested-set result, not a guarantee)**
 (531 APPROVE / 471 REVIEW / 18,998 DENY, chain valid). The same harness
 against the pre-hardening build found 9,327 crashes and 1,217 unsafe
 approvals — that diff is the hardening, kept honest in the open.
@@ -136,7 +140,7 @@ The agent also cannot rewrite the guard itself: `SetOptions` is a
 high-threshold operation and the high threshold is 3, so agent-only
 attempts to lower thresholds or add an attacker signer are rejected by
 the network (`op_bad_auth`) with the account state unchanged, while a
-co-signed `SetOptions` succeeds — proven on testnet by `signer_guard.py`,
+a co-signed `SetOptions` (home-domain change) succeeds — proven on testnet by `signer_guard.py`,
 proof in `SIGNER_GUARD_PROOF.json`. This covers signer/threshold
 governance on the guarded account; it does not stop a human co-signer
 from approving a bad change.
@@ -178,7 +182,7 @@ contract roadmap item lands.
 
 Working policy engine + hash-chained audit log + testnet anchoring +
 native-multisig on-chain co-approval, built during the hackathon.
-Tests: **21/21 pass** (original 7 scenarios plus type confusion, stroop
+Tests: **25/25 pass** (original 7 scenarios plus type confusion, stroop
 precision, address checksum, memo bounds, policy misconfiguration, clock
 rollback, idempotency, review-confirmation re-checks, chain truncation,
 strict-JSON records, concurrent-cap race) — plus the 20,000-case fuzz

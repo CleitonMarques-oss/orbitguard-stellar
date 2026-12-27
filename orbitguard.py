@@ -31,7 +31,9 @@ Hardening notes (fail closed, never crash on agent-supplied input):
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
+import hmac
 import json
 import math
 import threading
@@ -82,6 +84,8 @@ def _amount_to_stroops(amount: object) -> tuple[int | None, str | None]:
     if isinstance(amount, Decimal) and not amount.is_finite():
         return None, "non_finite_amount"
     if isinstance(amount, int) and amount.bit_length() > 63:
+        return None, "amount_out_of_range"
+    if isinstance(amount, Decimal) and amount.adjusted() > 18:
         return None, "amount_out_of_range"
     try:
         # str(float) is the shortest round-trip decimal: 0.1 -> Decimal('0.1')
@@ -151,14 +155,32 @@ class Proposal:
 
 
 def _safe_str(value: object, limit: int) -> str:
-    return value[:limit] if isinstance(value, str) else repr(value)[:limit]
+    if isinstance(value, str):
+        text = value
+    elif isinstance(value, int) and value.bit_length() > 4096:
+        text = f"<int with {value.bit_length()} bits>"
+    else:
+        try:
+            text = repr(value)
+        except Exception:
+            text = f"<{type(value).__name__}>"
+    # Lone surrogates cannot be UTF-8 encoded for the hash chain; replace
+    # them instead of crashing on agent-supplied garbage.
+    text = text.encode("utf-8", "replace").decode("utf-8")
+    return text[:limit]
 
 
 class OrbitGuard:
-    def __init__(self, policy: Policy):
+    def __init__(self, policy: Policy, review_token: str | None = None):
         if not isinstance(policy, Policy):
             raise TypeError(f"OrbitGuard requires a Policy, got {type(policy).__name__}")
+        if review_token is not None and (not isinstance(review_token, str) or len(review_token) < 16):
+            raise ValueError("review_token must be a string of at least 16 characters")
         self.policy = policy
+        # Production deployments MUST set review_token and keep it out of
+        # the agent process: without it confirm_review() is unauthenticated
+        # (demo mode only). The token is never written to the chain.
+        self._review_token = review_token
         self.chain: list[dict] = []
         self._spent_today_stroops = 0
         self._spent_day: int | None = None  # UTC day index of the daily total
@@ -181,6 +203,9 @@ class OrbitGuard:
         return float(value)
 
     def evaluate(self, p: Proposal, now: float | None = None) -> dict:
+        """Evaluate a proposal. `now` is a trusted-host clock injection
+        for tests/replay only — never let the agent supply it in
+        production, or it can mint a fresh daily budget."""
         if not isinstance(p, Proposal):
             raise TypeError(f"evaluate requires a Proposal, got {type(p).__name__}")
         now = self._checked_now(now)
@@ -219,9 +244,9 @@ class OrbitGuard:
         elif self.policy.allowlist and p.destination not in self.policy.allowlist:
             deny.append("destination_not_allowlisted")
 
-        if not isinstance(p.memo, str):
+        if not isinstance(p.memo, str) or any(0xD800 <= ord(c) <= 0xDFFF for c in p.memo):
             deny.append("invalid_memo")
-        elif len(p.memo.encode("utf-8")) > MAX_MEMO_BYTES:
+        elif len(p.memo.encode("utf-8", "replace")) > MAX_MEMO_BYTES:
             deny.append("memo_too_long")
         elif self.policy.require_memo and not p.memo.strip():
             review.append("missing_memo")
@@ -275,25 +300,36 @@ class OrbitGuard:
             self._spent_today_stroops += stroops
             self._tx_times.append(now)
         elif decision == "REVIEW":
-            self._pending_reviews[record["hash"]] = record
-        return record
+            self._pending_reviews[record["hash"]] = copy.deepcopy(record)
+        return copy.deepcopy(record)
 
-    def confirm_review(self, decision_hash: str, now: float | None = None) -> dict:
+    def _review_authorized(self, token: str | None) -> bool:
+        if self._review_token is None:
+            return True  # demo mode; see __init__ warning
+        return isinstance(token, str) and hmac.compare_digest(token, self._review_token)
+
+    def confirm_review(self, decision_hash: str, now: float | None = None,
+                       token: str | None = None) -> dict:
         """Human confirms a REVIEW. Caps and velocity are re-checked now,
-        so a queue of REVIEWs cannot collectively exceed the daily cap."""
+        so a queue of REVIEWs cannot collectively exceed the daily cap.
+        When review_token is configured, the caller must present it."""
         now = self._checked_now(now)
         with self._lock:
+            if not self._review_authorized(token):
+                return copy.deepcopy(self._append(self._review_record(
+                    now, decision_hash, "DENY", ["review_not_authorized"],
+                    self._pending_reviews.get(decision_hash))))
             pending = self._pending_reviews.get(decision_hash)
             if pending is None:
-                return self._append(self._review_record(
-                    now, decision_hash, "DENY", ["unknown_or_settled_review"], None))
+                return copy.deepcopy(self._append(self._review_record(
+                    now, decision_hash, "DENY", ["unknown_or_settled_review"], None)))
             if now < pending["ts"] or now - pending["ts"] > REVIEW_TTL_SECONDS:
                 del self._pending_reviews[decision_hash]
-                return self._append(self._review_record(
-                    now, decision_hash, "DENY", ["review_expired"], pending))
+                return copy.deepcopy(self._append(self._review_record(
+                    now, decision_hash, "DENY", ["review_expired"], pending)))
             if self._last_now is not None and now < self._last_now:
-                return self._append(self._review_record(
-                    now, decision_hash, "DENY", ["clock_rollback"], pending))
+                return copy.deepcopy(self._append(self._review_record(
+                    now, decision_hash, "DENY", ["clock_rollback"], pending)))
             self._last_now = now
             day = int(now // 86400)
             if self._spent_day is None or day > self._spent_day:
@@ -306,19 +342,25 @@ class OrbitGuard:
             if len(self._tx_times) >= self.policy.max_tx_per_hour:
                 deny.append("velocity_limit")
             if deny:
-                return self._append(self._review_record(now, decision_hash, "DENY", deny, pending))
+                return copy.deepcopy(self._append(self._review_record(now, decision_hash, "DENY", deny, pending)))
             del self._pending_reviews[decision_hash]
             self._spent_today_stroops += stroops
             self._tx_times.append(now)
-            return self._append(self._review_record(
-                now, decision_hash, "APPROVE", ["human_review_confirmed"], pending))
+            return copy.deepcopy(self._append(self._review_record(
+                now, decision_hash, "APPROVE", ["human_review_confirmed"], pending)))
 
-    def reject_review(self, decision_hash: str, now: float | None = None) -> dict:
+    def reject_review(self, decision_hash: str, now: float | None = None,
+                      token: str | None = None) -> dict:
         now = self._checked_now(now)
         with self._lock:
+            if not self._review_authorized(token):
+                return copy.deepcopy(self._append(self._review_record(
+                    now, decision_hash, "DENY", ["review_not_authorized"],
+                    self._pending_reviews.get(decision_hash))))
             pending = self._pending_reviews.pop(decision_hash, None)
             reasons = ["human_review_rejected"] if pending else ["unknown_or_settled_review"]
-            return self._append(self._review_record(now, decision_hash, "DENY", reasons, pending))
+            return copy.deepcopy(self._append(
+                self._review_record(now, decision_hash, "DENY", reasons, pending)))
 
     @staticmethod
     def _review_record(now, decision_hash, decision, reasons, pending) -> dict:
